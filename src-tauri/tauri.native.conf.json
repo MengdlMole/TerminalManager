@@ -1,0 +1,8 @@
+{
+  "productName": "Terminal Manager Native",
+  "mainBinaryName": "terminal-manager-native",
+  "identifier": "dev.local.terminalmanager.native",
+  "bundle": {
+    "windows": { "webviewInstallMode": { "type": "skip" } }
+  }
+}

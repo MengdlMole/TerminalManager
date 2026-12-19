@@ -4,13 +4,13 @@
 
 ## 流程
 
-1. 同步版本号：`package.json`、`package-lock.json`（包含根 package）、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`。
+1. 同步版本号，包括 `native/Cargo.toml`、`native/Cargo.lock`、`package.json`、`package-lock.json`（包含根 package）、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`。
 2. 提交变更，确认普通 CI 通过。
 3. 创建版本标签并推送，例如：
 
    ```bash
-   git tag -a v0.1.0 -m "Release v0.1.0"
-   git push origin v0.1.0
+   git tag -a v2.0.0 -m "Release v2.0.0"
+   git push origin v2.0.0
    ```
 
 4. 在仓库 Actions → Build release draft 查看进度。标签必须存在、指向本次检出的提交，并与所有版本文件一致；版本不匹配不会创建 Release。
@@ -20,6 +20,8 @@
 也可以在 Actions 页面手动 Run workflow，输入一个**已存在的版本标签**。这适合重试失败构建，不会在 main 上直接创建任意版本。
 
 ## 附件
+
+v2.0.0 起，在各目标平台构建 `native/target/release` 下的 Rust 桌面程序和配套 CLI。Tauri CLI 仅通过 `bundle` 打包已编译的原生程序，配置文件为 `src-tauri/tauri.native.conf.json`。
 
 | 平台 | Runner | 产物 |
 |---|---|---|
@@ -37,7 +39,7 @@
 ## 签名和运行条件
 
 - macOS 使用 ad-hoc 签名，没有 Apple Developer 签名和公证。
-- Windows 没有发布者代码签名，运行依赖 WebView2，安装器会处理相应运行时安装。
+- Windows 没有发布者代码签名，原生版不依赖 WebView2。
 - Linux 依赖相应系统库；AppImage 兼容性仍需在目标发行版验证。
 - 构建通过不等于输入法、剪贴板、AI CLI 的所有交互都经过实机验收。
 
@@ -46,7 +48,7 @@
 ## 本地检查
 
 ```bash
-python3 scripts/release.py validate --tag v0.1.0
+python3 scripts/release.py validate --tag v2.0.0
 python3 -m unittest discover -s tests -p 'test_release.py'
 node --check scripts/publish-release.mjs
 ```

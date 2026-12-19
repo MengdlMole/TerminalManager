@@ -21,6 +21,7 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         (self.root / 'src-tauri').mkdir()
+        (self.root / 'native').mkdir()
 
     def versions(self, version='0.1.0'):
         (self.root / 'package.json').write_text(json.dumps({'version': version}))
@@ -28,6 +29,17 @@ class ReleaseTests(unittest.TestCase):
         (self.root / 'src-tauri/tauri.conf.json').write_text(json.dumps({'version': version}))
         (self.root / 'src-tauri/Cargo.toml').write_text(f'[package]\nname = "terminal-manager"\nversion = "{version}"\n')
         (self.root / 'src-tauri/Cargo.lock').write_text(f'[[package]]\nname = "terminal-manager"\nversion = "{version}"\n')
+
+        for manifest in ['Cargo.toml', 'Cargo.lock']:
+            (self.root / 'native' / manifest).write_bytes((self.root / 'src-tauri' / manifest).read_bytes())
+
+    @patch.object(subprocess, 'check_output', return_value=COMMIT + '\n')
+    def test_native_version_must_match_release(self, _):
+        self.versions()
+        lock = self.root / 'native/Cargo.lock'
+        lock.write_text(lock.read_text().replace('0.1.0', '0.2.0'))
+        with self.assertRaisesRegex(ValueError, 'native/Cargo.lock'):
+            release.validate(self.root, 'v0.1.0')
 
     @patch.object(subprocess, 'check_output', return_value=COMMIT + '\n')
     def test_version_mismatch_stops_release(self, _):
@@ -49,7 +61,7 @@ class ReleaseTests(unittest.TestCase):
             release.validate(self.root, 'v0.1.0', check_ref=True)
 
     def fake_build(self, target):
-        binary_dir = self.root / 'src-tauri/target' / target / 'release'
+        binary_dir = self.root / 'native/target/release'
         for bundle, suffix in release.TARGETS[target]:
             folder = binary_dir / 'bundle' / bundle
             folder.mkdir(parents=True)

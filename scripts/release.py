@@ -37,7 +37,12 @@ def validate(root, tag, check_ref=False):
     cargo = tomllib.loads((root / 'src-tauri/Cargo.toml').read_text())
     cargo_lock = tomllib.loads((root / 'src-tauri/Cargo.lock').read_text())
     own_package = next(p for p in cargo_lock['package'] if p['name'] == cargo['package']['name'] and 'source' not in p)
+    native = tomllib.loads((root / 'native/Cargo.toml').read_text())['package']
+    native_lock = tomllib.loads((root / 'native/Cargo.lock').read_text())
+    native_package = next(p for p in native_lock['package'] if p['name'] == native['name'] and 'source' not in p)
     versions = {
+        'native/Cargo.toml': native['version'],
+        'native/Cargo.lock': native_package['version'],
         'package.json': package['version'],
         'package-lock.json': lock['version'],
         'package-lock.json packages root': lock['packages']['']['version'],
@@ -61,7 +66,7 @@ def collect(root, version, commit, target, destination):
         raise ValueError(f'Unsupported release target: {target}')
     if not VERSION.fullmatch('v' + version) or not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('Invalid release version or commit')
-    release = root / 'src-tauri' / 'target' / target / 'release'
+    release = root / 'native' / 'target' / 'release'
     # Require every installer before copying anything, never upload a partial target.
     sources = []
     for bundle, suffix in TARGETS[target]:

@@ -84,7 +84,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: native
           key: release-${{ matrix.target }}
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -92,18 +92,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils libfuse2
       - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features custom-protocol -- -D warnings
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features custom-protocol
-      - name: Build desktop installer
+      - name: Check runner architecture
+        shell: bash
+        run: rustc -vV | tr -d '\r' | grep -Fx "host: $RELEASE_TARGET"
+      - run: cargo fmt --manifest-path native/Cargo.toml --check
+      - run: cargo clippy --manifest-path native/Cargo.toml --release --locked --all-targets -- -D warnings
+      - run: cargo test --manifest-path native/Cargo.toml --release --locked
+      - name: Build Rust desktop and matching CLI
+        run: cargo build --manifest-path native/Cargo.toml --release --locked --bins
+      - name: Package the prebuilt native executable without WebView
         env:
-          # Ad-hoc signing for local macOS use; no Apple Developer certificate required.
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
           APPLE_SIGNING_IDENTITY: '-'
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
-      - name: Build CLI for the same target
-        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol --target ${{ matrix.target }} --bin tmctl
+        run: npm run tauri -- bundle --ci --no-binary-patching --config src-tauri/tauri.native.conf.json --bundles ${{ matrix.bundles }}
       - name: Collect installers, CLI archive and checksums
         run: python scripts/release.py collect
       - uses: actions/upload-artifact@v4

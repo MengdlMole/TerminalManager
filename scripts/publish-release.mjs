@@ -45,20 +45,41 @@ let release;
 const existing = await fetch(`${base}/releases/tags/${encodeURIComponent(tag)}`, { headers, signal: AbortSignal.timeout(30000) });
 if (existing.ok) {
   release = await existing.json();
+} else if (existing.status === 404) {
+  // The tag endpoint can omit unpublished drafts. Avoid creating a second one on retry.
+  const candidates = await request(`${base}/releases?per_page=100`);
+  release = candidates.find(item => item.tag_name === tag);
+} else {
+  throw new Error(`Cannot look up release: HTTP ${existing.status}`);
+}
+if (release) {
   if (!release.draft) throw new Error('Release already published; refusing to replace public assets. Use a new version tag.');
   if (release.prerelease !== prerelease) {
     release = await request(`${base}/releases/${release.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prerelease }),
     });
   }
-} else if (existing.status === 404) {
+} else {
   release = await request(`${base}/releases`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ tag_name: tag, target_commitish: commit, name: `Terminal Manager ${tag}`, draft: true,
-      prerelease, make_latest: 'false', body: `## Terminal Manager ${tag}\n\nBuild commit: ${commit}\n\n- Windows x64: setup.exe installer\n- macOS Apple Silicon / Intel: separate DMG installers\n- Linux x64: AppImage and DEB\n- tmctl: separate CLI archives for each target\n- Verify downloads with SHA256SUMS.txt\n\nThis is a draft ${prerelease ? 'prerelease' : 'release'}. Native builds and automated tests completed; keyboard, IME, clipboard and AI CLI interactions still need manual validation on each platform.\n\nmacOS packages are ad-hoc signed, not Apple notarized. Windows installers are not code-signed. Review the assets and release notes before publishing.` }),
+      prerelease, make_latest: 'false', body: `## Terminal Manager ${tag}
+
+- 全新 Rust 原生桌面端，多个本地终端独立运行，切换时后台任务持续执行。
+- 新增置顶、状态筛选、归档与恢复，支持快速切换、搜索终端及查找输出。
+- 改进窗口缩放、中文和 Emoji 换行处理，优化后台输出及多终端并发控制。
+
+### 升级说明
+首次启动时可从经典版导入终端配置，之后使用独立工作空间。请使用本版本配套的 tmctl。重启应用后手动启动 Shell，归档前请先保存正在执行的任务。
+
+### 下载
+- Windows x64 使用 setup.exe，未进行发布者签名。
+- macOS 请按芯片选择 Apple Silicon 或 Intel DMG。应用使用本地签名，未经 Apple 公证。
+- Linux x64 提供 AppImage 和 DEB。
+- 各平台的 tmctl 单独打包，下载后可对照 SHA256SUMS.txt 校验。
+
+构建提交 ${commit}` }),
   });
-} else {
-  throw new Error(`Cannot look up release: HTTP ${existing.status}`);
 }
 const oldAssets = await request(`${base}/releases/${release.id}/assets?per_page=100`);
 for (const name of assets) {
