@@ -2,16 +2,22 @@
 
 一个完全本地运行、MIT 开源的桌面终端管理器。左侧按分组管理终端，右侧显示当前终端；切换不会停止其他终端中的任务。
 
-Rust + Tauri 2 + 原生系统 WebView + TypeScript + xterm.js + portable-pty。不使用 Electron、云服务、账号、遥测、数据库或 AI API。
+**[v2.0.0 Rust 原生版与验收指南](docs/NATIVE.md)** · 可与经典版并行使用，独立保存配置。macOS 在仓库根目录运行 `sh scripts/build-native-macos.sh` 生成应用包。
 
-## 第一版功能
+v2.0.0 安装包使用 Rust 原生界面，支持置顶、状态筛选、归档与恢复。请使用配套版本的 `tmctl`。
+
+下文介绍经典版。Rust + Tauri 2 + 原生系统 WebView + TypeScript + xterm.js + portable-pty。不使用 Electron、云服务、账号、遥测、数据库或 AI API。
+
+[终端架构与原生迁移验证](docs/ARCHITECTURE.md)
+
+## 主要功能
 
 - 多个独立真实 PTY / ConPTY，后台终端持续运行；切换时保留终端画面、输入状态与历史。
 - 分组、重命名、多标签、名称/目录/标签搜索，后台新输出标记和响铃标记。
 - 每个分组可保存多个常用工作目录，新建终端时下拉选择；分组栏支持一键清空和未分组终端。
 - 系统 Shell 配置、提示符、历史、Tab 补全、Ctrl+C、全屏终端程序、中文输入。
 - 工作目录与 Shell 可单独指定；Windows 默认优先 PowerShell 7，未安装时用 Windows PowerShell；也可以指定 `cmd.exe` 或 `wsl.exe`。
-- 终端内查找、字号和历史行数设置、关闭运行中终端前确认。
+- 终端内查找、字号和历史行数设置、停止运行中的 Shell 并保留配置，或删除整个终端。
 - 拖动侧栏右边缘调整宽度并自动记住；双击恢复默认，也支持方向键调整。
 - 本地 CLI `tmctl`：创建、列出、切换、重命名、分组、标签、发送文本和关闭。
 - 配置自动写入本地 JSON。重开应用保留终端定义，手动启动新的 Shell；**不恢复退出前的运行进程或输出历史**。
@@ -87,10 +93,11 @@ tmctl rename <id> "修复登录"
 tmctl tag <id> api,urgent
 tmctl group <id> "项目 A"
 tmctl send <id> "git status" --enter
+tmctl stop <id>
 tmctl close <id>
 ```
 
-`<id>` 支持完整 ID、唯一 ID 前缀或唯一终端名称；有歧义时报错。`send` 默认只输入文字，显式 `--enter` 才提交。`close` 是显式终止操作，不再弹界面确认。`new` 的默认工作目录是调用 CLI 时的目录。`list` 返回 JSON，方便脚本处理。
+`<id>` 支持完整 ID、唯一 ID 前缀或唯一终端名称；有歧义时报错。`send` 默认只输入文字，显式 `--enter` 才提交。`stop` 结束 Shell 并清除屏幕历史，保留配置供 `start` 重新使用。`close` 同时删除配置。两者均不弹界面确认。`new` 的默认工作目录是调用 CLI 时的目录。`list` 返回 JSON，方便脚本处理。
 
 CLI 使用绑定 **127.0.0.1 随机端口**的本地控制接口，凭据在用户配置目录的 `control.json`，并非公网服务。Unix 配置目录权限 0700、凭据文件 0600；Windows 沿用用户配置目录 ACL。终端流不经过此接口，只通过 Tauri IPC。此接口不是网络远程管理功能。
 
@@ -142,7 +149,7 @@ Rust 测试覆盖独立真实 PTY、Unicode 输出、resize 和流控唤醒；�
 | Windows | `%APPDATA%\terminal-manager\` |
 | Linux | `$XDG_CONFIG_HOME/terminal-manager/`，通常为 `~/.config/terminal-manager/` |
 
-`workspace.json` 保存名称、组、标签、Shell 和启动目录，不保存终端输出、输入或运行进程。Shell 自己的历史文件遵循现有配置。`TM_CONFIG_DIR` 可指定隔离的配置目录，桌面端与 CLI 必须使用同一值。读取损坏或不支持的配置时禁用自动保存，避免覆盖原文件。
+`workspace.json` 保存名称、组、标签、Shell 和启动目录，不保存终端输出、输入或运行进程。Shell 自己的历史文件遵循现有配置。`TM_CONFIG_DIR` 可指定隔离的配置目录，桌面端与 CLI 必须使用同一值。读取损坏、不支持或超过 128 个终端的配置时禁用自动保存，保留原文件。此时经典版会拒绝修改终端定义的 CLI 请求，窗口中的临时修改在退出前会提示确认。
 
 ## 许可证
 

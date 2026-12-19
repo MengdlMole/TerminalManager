@@ -11,7 +11,7 @@ pub fn config_dir() -> PathBuf {
         .unwrap_or_else(|| {
             dirs::config_dir()
                 .unwrap_or_else(super::pty::home_dir)
-                .join("terminal-manager")
+                .join(env!("CARGO_PKG_NAME"))
         })
 }
 
@@ -36,7 +36,10 @@ pub fn prepare() -> Result<File, String> {
 }
 
 pub fn atomic_write(name: &str, bytes: &[u8]) -> Result<(), String> {
-    let dir = config_dir();
+    atomic_write_in(&config_dir(), name, bytes)
+}
+
+pub fn atomic_write_in(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     let path = dir.join(format!("{name}.tmp"));
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);

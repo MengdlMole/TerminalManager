@@ -1,6 +1,7 @@
-mod pty;
+use terminal_core as pty;
 mod rpc;
 mod storage;
+mod transport;
 
 use pty::{SpawnOptions, SpawnResult, Terminals};
 use serde::Serialize;
@@ -29,11 +30,15 @@ struct Defaults {
     shell: String,
     cwd: String,
     config_dir: String,
+    #[cfg(windows)]
+    windows_build: u32,
 }
 
 #[tauri::command]
 fn defaults() -> Defaults {
     Defaults {
+        #[cfg(windows)]
+        windows_build: pty::windows_build(),
         shell: pty::default_shell(),
         cwd: pty::home_dir().to_string_lossy().into(),
         config_dir: storage::config_dir().to_string_lossy().into(),
@@ -43,14 +48,18 @@ fn defaults() -> Defaults {
 #[tauri::command]
 fn load_workspace() -> Result<Option<Value>, String> {
     let path = storage::config_dir().join("workspace.json");
-    if !path.exists() {
-        return Ok(None);
-    }
-    let data = fs::read(&path).map_err(|e| e.to_string())?;
+    let data = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
     // Do not overwrite a corrupt file silently; UI reports this and disables automatic saves.
-    serde_json::from_slice(&data)
-        .map(Some)
-        .map_err(|e| format!("配置读取失败（{}）：{e}", path.display()))
+    let value: Value = serde_json::from_slice(&data)
+        .map_err(|e| format!("配置读取失败（{}）：{e}", path.display()))?;
+    if value.is_null() {
+        return Err(format!("配置内容为空（{}）", path.display()));
+    }
+    Ok(Some(value))
 }
 
 #[tauri::command]
@@ -97,13 +106,17 @@ async fn write_terminal(id: String, data: String, app: tauri::AppHandle) -> Resu
 }
 
 #[tauri::command]
-fn resize_terminal(
+async fn resize_terminal(
     id: String,
     cols: u16,
     rows: u16,
-    terminals: State<'_, Terminals>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
-    terminals.get(&id)?.resize(cols, rows)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Terminals>().get(&id)?.resize(cols, rows)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -184,11 +197,15 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
-                if app.state::<Terminals>().has_running()
+                if app.state::<rpc::Pending>().ready.load(Ordering::Acquire)
                     && !app.state::<Lifecycle>().quitting.load(Ordering::Acquire)
                 {
                     api.prevent_close();
-                    let _ = app.emit_to("main", "confirm-quit", ());
+                    let _ = app.emit_to(
+                        "main",
+                        "confirm-quit",
+                        app.state::<Terminals>().has_running(),
+                    );
                 } else {
                     app.exit(0);
                 }
@@ -198,11 +215,15 @@ pub fn run() {
         .expect("无法启动 Terminal Manager");
     app.run(|app, event| match event {
         tauri::RunEvent::ExitRequested { api, .. } => {
-            if app.state::<Terminals>().has_running()
+            if app.state::<rpc::Pending>().ready.load(Ordering::Acquire)
                 && !app.state::<Lifecycle>().quitting.load(Ordering::Acquire)
             {
                 api.prevent_exit();
-                let _ = app.emit_to("main", "confirm-quit", ());
+                let _ = app.emit_to(
+                    "main",
+                    "confirm-quit",
+                    app.state::<Terminals>().has_running(),
+                );
             }
         }
         tauri::RunEvent::Exit => {

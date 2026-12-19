@@ -109,3 +109,9 @@ test('default and empty groups can be deleted without reappearing on reload', ()
   assert.equal(restored.terminals.length, 1);
   assert.equal(restored.terminals[0].group, '');
 });
+
+test('oversized workspaces are rejected without silently discarding definitions', () => {
+  const terminals = Array.from({ length: 129 }, (_, i) => ({ ...terminal, id: String(i) }));
+  assert.throws(() => normalizeWorkspace({ version: 1, terminals }), /128/);
+  assert.equal(normalizeWorkspace({ version: 1, terminals: terminals.slice(0, 128) }).terminals.length, 128);
+});

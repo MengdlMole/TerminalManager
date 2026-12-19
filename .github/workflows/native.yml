@@ -1,0 +1,45 @@
+name: Native preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['native/**', 'src-tauri/terminal-core/**', 'src-tauri/src/**', 'tests/wrap.txt', 'scripts/build-native-macos.sh', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', 'src-tauri/terminal-core/**', 'src-tauri/src/**', 'tests/wrap.txt', 'scripts/build-native-macos.sh', '.github/workflows/native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo fmt --manifest-path native/Cargo.toml --check
+      - run: cargo clippy --locked --manifest-path native/Cargo.toml --release --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path native/Cargo.toml --release
+      - run: cargo build --locked --manifest-path native/Cargo.toml --release --bins
+      - if: runner.os == 'macOS'
+        run: scripts/build-native-macos.sh
+      - name: Collect standalone native preview
+        shell: bash
+        run: |
+          cd native/target/release
+          case "$RUNNER_OS" in
+            Windows) mkdir preview && cp terminal-manager-native.exe tmctl.exe preview/ ;;
+            macOS) mkdir preview && tar -czf preview/native.tar.gz "Terminal Manager Native.app" tmctl ;;
+            Linux) mkdir preview && tar -czf preview/native.tar.gz terminal-manager-native tmctl ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-preview-${{ matrix.os }}
+          path: native/target/release/preview/
+          if-no-files-found: error

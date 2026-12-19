@@ -9,6 +9,7 @@ const paths: Record<string, string> = {
   settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   play: '<path d="m8 4 12 8-12 8z"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
 };

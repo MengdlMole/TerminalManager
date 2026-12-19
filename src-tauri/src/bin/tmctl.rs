@@ -32,8 +32,12 @@ enum Command {
         #[arg(long)]
         shell: Option<String>,
     },
+    /// Select a terminal and request window activation
     Focus {
         id: String,
+        /// Wait up to 3 seconds for keyboard focus on a running native terminal
+        #[arg(long, hide = env!("CARGO_PKG_NAME") != "terminal-manager-native")]
+        wait: bool,
     },
     /// Start a saved/stopped terminal (does not restart one already running)
     Start {
@@ -66,6 +70,10 @@ enum Command {
         #[arg(long)]
         enter: bool,
     },
+    /// Stop the shell but keep the saved terminal
+    Stop {
+        id: String,
+    },
     /// Terminate and remove a terminal
     Close {
         id: String,
@@ -85,7 +93,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| {
             dirs::config_dir()
                 .unwrap_or_else(|| PathBuf::from("."))
-                .join("terminal-manager")
+                .join(env!("CARGO_PKG_NAME"))
         });
     let endpoint: Endpoint = serde_json::from_slice(
         &std::fs::read(dir.join("control.json"))
@@ -111,13 +119,19 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
                 json!({"name":name,"group":group,"tags":tags,"cwd":cwd,"shell":shell}),
             )
         }
-        Command::Focus { id } => ("focus", json!({"id":id})),
+        Command::Focus { id, wait } => {
+            if wait && env!("CARGO_PKG_NAME") != "terminal-manager-native" {
+                return Err("--wait 需要原生版 tmctl 和原生版应用".into());
+            }
+            (if wait { "focus-wait" } else { "focus" }, json!({"id":id}))
+        }
         Command::Start { id } => ("start", json!({"id":id})),
         Command::Read { id, lines } => ("read", json!({"id":id,"lines":lines.clamp(1,1000)})),
         Command::Rename { id, name } => ("rename", json!({"id":id,"name":name})),
         Command::Tag { id, tags } => ("tag", json!({"id":id,"tags":tags})),
         Command::Group { id, name } => ("group", json!({"id":id,"name":name})),
         Command::Send { id, text, enter } => ("send", json!({"id":id,"text":text,"enter":enter})),
+        Command::Stop { id } => ("stop", json!({"id":id})),
         Command::Close { id } => ("close", json!({"id":id})),
     };
     let mut stream = TcpStream::connect_timeout(

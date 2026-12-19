@@ -1,24 +1,13 @@
-import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Terminal } from '@xterm/xterm';
-import { FitAddon } from '@xterm/addon-fit';
-import { SearchAddon } from '@xterm/addon-search';
-import '@xterm/xterm/css/xterm.css';
+import { createRuntime, disposeRuntime, type Runtime } from './terminal-runtime';
 import './style.css';
 import { defaultGroup, directoriesFor, emptyWorkspace, matches, normalizeWorkspace, removeGroup, resolveTerminal, tagsFrom, updateGroup, type TerminalDefinition } from './model';
 import { icon } from './icons';
 import { combobox } from './combobox';
 import { resizableSidebar } from './sidebar';
 
-type Status = 'starting' | 'running' | 'exited' | 'error';
-interface Runtime {
-  runId: string;
-  terminal: Terminal; fit: FitAddon; search: SearchAddon; host: HTMLDivElement;
-  status: Status; pid?: number; unread: boolean; bell: boolean; exitCode?: number;
-  channel: Channel<ArrayBuffer | number[]>; ackBytes: number; ackTimer?: ReturnType<typeof setTimeout>;
-  input: string[]; writing: boolean; disposed: boolean;
-}
-interface Defaults { shell: string; cwd: string; configDir: string }
+interface Defaults { shell: string; cwd: string; configDir: string; windowsBuild?: number }
 interface ExitEvent { id: string; code: number; error?: string }
 interface ControlRequest { requestId: string; action: string; args: Record<string, unknown> }
 
@@ -30,6 +19,7 @@ let workspace = emptyWorkspace();
 const runtimes = new Map<string, Runtime>();
 let query = '';
 let canSave = true;
+let temporaryChanges = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveChain = Promise.resolve();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -79,16 +69,19 @@ function notify(message: unknown): void {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
 }
 function persist(): void {
-  if (!canSave || !isTauri()) return;
+  if (!canSave) { temporaryChanges = true; return; }
+  if (!isTauri()) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { void flushSave(); }, 250);
+  saveTimer = setTimeout(() => { void flushSave().catch(notify); }, 250);
 }
 function flushSave(): Promise<void> {
   clearTimeout(saveTimer);
-  if (!canSave || !isTauri()) return Promise.resolve();
+  if (!canSave) { temporaryChanges = true; return Promise.resolve(); }
+  if (!isTauri()) return Promise.resolve();
   const snapshot = structuredClone(workspace);
-  saveChain = saveChain.then(() => invoke<void>('save_workspace', { workspace: snapshot })).catch(notify);
-  return saveChain;
+  const write = saveChain.then(() => invoke<void>('save_workspace', { workspace: snapshot }));
+  saveChain = write.catch(() => {});
+  return write;
 }
 function statusLabel(runtime?: Runtime): string {
   return !runtime ? '未启动' : ({ starting: '启动中', running: '运行中', exited: `已退出 · ${runtime.exitCode ?? 0}`, error: '启动失败' })[runtime.status];
@@ -125,7 +118,7 @@ function renderList(): void {
         const dot = document.createElement('span'); dot.className = `state-dot ${runtime?.status === 'running' ? 'running' : ''} ${runtime?.unread ? 'unread' : ''} ${runtime?.bell ? 'bell' : ''}`;
         dot.title = runtime?.bell ? '终端响铃' : runtime?.unread ? '有新输出' : statusLabel(runtime);
         select.append(glyph, content, dot); select.onclick = () => selectTerminal(definition.id);
-        row.append(select, button('编辑终端', 'edit', () => terminalDialog(definition)), button('关闭终端', 'close', () => void confirmClose(definition)));
+        row.append(select, button('编辑终端', 'edit', () => terminalDialog(definition)), button('删除终端', 'close', () => void confirmClose(definition)));
         section.append(row);
       }
       if (!terminals.length) {
@@ -152,9 +145,12 @@ function renderHeader(): void {
   const actions = document.createElement('div'); actions.className = 'header-actions';
   actions.append(button('查找输出', 'search', showFind), button('编辑名称、分组和标签', 'edit', () => terminalDialog(definition)),
     button('复制配置新建终端', 'copy', () => terminalDialog(undefined, definition.group, definition)),
-    button('关闭终端', 'close', () => void confirmClose(definition)));
+    button('删除终端', 'close', () => void confirmClose(definition)));
   const runtime = runtimes.get(definition.id);
   if (runtime && ['exited', 'error'].includes(runtime.status)) actions.prepend(button('重新启动 Shell', 'play', () => void startTerminal(definition).catch(notify)));
+  if (runtime?.status === 'running') actions.prepend(button('停止 Shell，保留配置', 'stop', () => {
+    confirmDialog('停止终端？', '将结束当前 Shell 并清除屏幕历史，保留终端配置。', '停止终端', () => stopTerminal(definition));
+  }));
   header.append(names, actions);
 }
 
@@ -200,78 +196,20 @@ function scheduleFit(): void {
   });
 }
 
-async function drainInput(id: string, runtime: Runtime): Promise<void> {
-  if (runtime.writing || runtime.status !== 'running') return;
-  runtime.writing = true;
-  try {
-    while (runtime.input.length && !runtime.disposed && runtime.status === 'running') {
-      const data = runtime.input.shift()!;
-      await invoke('write_terminal', { id: runtime.runId, data });
-    }
-  } catch (error) { runtime.input = []; notify(error); }
-  finally { runtime.writing = false; }
-}
-
-function enqueueInput(id: string, runtime: Runtime, data: string): void {
-  // Split large pastes, preserving order (including bracketed-paste delimiters).
-  for (let i = 0; i < data.length;) {
-    let end = Math.min(i + 16384, data.length);
-    if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
-    runtime.input.push(data.slice(i, end)); i = end;
-  }
-  void drainInput(id, runtime);
-}
-
 async function startTerminal(definition: TerminalDefinition): Promise<void> {
   if (!isTauri()) { notify('请通过 npm run desktop 启动桌面应用，浏览器预览不能创建本机终端。'); return; }
   const old = runtimes.get(definition.id);
   if (old && (old.status === 'running' || old.status === 'starting')) { selectTerminal(definition.id); return; }
-  if (old) { await invoke('close_terminal', { id: old.runId }); disposeRuntime(definition.id); }
-  const host = document.createElement('div'); host.className = 'terminal-host'; host.hidden = definition.id !== workspace.activeId; area.append(host);
-  const terminal = new Terminal({
-    cursorBlink: false, fontSize: workspace.fontSize,
-    fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-    scrollback: workspace.scrollback, allowProposedApi: false,
-    theme: { background: '#151719', foreground: '#dedfdf', cursor: '#a6dab5', selectionBackground: '#42554a',
-      black: '#303538', red: '#e58d8d', green: '#a6dab5', yellow: '#dfc58d', blue: '#92b9e5', magenta: '#c6a2de', cyan: '#8ccfd0', white: '#dedfdf', brightBlack: '#7e888e' },
+  if (old) {
+    await stopTerminal(definition);
+    if (runtimes.has(definition.id) || !workspace.terminals.includes(definition)) return;
+  }
+  const runtime = createRuntime(area, {
+    fontSize: workspace.fontSize, scrollback: workspace.scrollback, windowsBuild: defaults.windowsBuild,
+    active: () => definition.id === workspace.activeId, changed: renderList, notify, isManagerShortcut,
   });
-  const fit = new FitAddon(); const search = new SearchAddon(); terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(host);
-  const channel = new Channel<ArrayBuffer | number[]>();
-  const runtime: Runtime = { runId: crypto.randomUUID(), terminal, fit, search, host, channel, status: 'starting', unread: false, bell: false, ackBytes: 0, input: [], writing: false, disposed: false };
   runtimes.set(definition.id, runtime);
-  const acknowledge = () => {
-    clearTimeout(runtime.ackTimer); runtime.ackTimer = undefined;
-    const bytes = runtime.ackBytes; runtime.ackBytes = 0;
-    if (bytes && !runtime.disposed) void invoke('ack_output', { id: runtime.runId, bytes }).catch(notify);
-  };
-  channel.onmessage = data => {
-    if (runtime.disposed) return;
-    const bytes = new Uint8Array(data);
-    terminal.write(bytes, () => {
-      runtime.ackBytes += bytes.byteLength;
-      if (runtime.ackBytes >= 65536) acknowledge();
-      else if (!runtime.ackTimer) runtime.ackTimer = setTimeout(acknowledge, 16);
-    });
-    if (workspace.activeId !== definition.id && !runtime.unread) { runtime.unread = true; renderList(); }
-  };
-  terminal.onData(data => enqueueInput(definition.id, runtime, data));
-  terminal.onResize(({ cols, rows }) => {
-    if (runtime.status === 'running') void invoke('resize_terminal', { id: runtime.runId, cols, rows }).catch(notify);
-  });
-  terminal.onBell(() => { runtime.bell = true; renderList(); });
-  terminal.attachCustomKeyEventHandler(event => {
-    if (event.type !== 'keydown' || event.isComposing || event.keyCode === 229) return true;
-    if (event.shiftKey && event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault(); enqueueInput(definition.id, runtime, '\n'); return false;
-    }
-    if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === 'KeyC') {
-      event.preventDefault(); void navigator.clipboard.writeText(terminal.getSelection()).catch(notify); return false;
-    }
-    if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === 'KeyV') {
-      event.preventDefault(); void navigator.clipboard.readText().then(text => terminal.paste(text)).catch(notify); return false;
-    }
-    return !isManagerShortcut(event);
-  });
+  const { terminal, fit, host, channel } = runtime;
   renderEmpty(); renderList();
   if (!host.hidden) fit.fit();
   try {
@@ -281,24 +219,28 @@ async function startTerminal(definition: TerminalDefinition): Promise<void> {
     if (runtime.disposed) { await invoke('close_terminal', { id: runtime.runId }); return; }
     runtime.pid = result.pid;
     if (runtime.status === 'starting') runtime.status = 'running';
-    void drainInput(definition.id, runtime);
+    if (runtime.status === 'running') runtime.io.start();
     definition.cwd = result.cwd; definition.shell = result.shell;
-    if (runtime.status === 'running') await invoke('resize_terminal', { id: runtime.runId, cols: terminal.cols, rows: terminal.rows });
     persist(); renderHeader();
-  } catch (error) { if (!runtime.disposed) { runtime.status = 'error'; terminal.writeln(`\r\n\x1b[31m启动失败：${String(error)}\x1b[0m`); } throw error; }
+  } catch (error) { if (!runtime.disposed) { runtime.io.close(); runtime.status = 'error'; terminal.writeln(`\r\n\x1b[31m启动失败：${String(error)}\x1b[0m`); } throw error; }
   finally { renderList(); renderHeader(); if (!runtime.disposed && workspace.activeId === definition.id) terminal.focus(); }
 }
 
-function disposeRuntime(id: string): void {
-  const runtime = runtimes.get(id); if (!runtime) return;
-  runtime.disposed = true; runtime.channel.onmessage = () => {}; clearTimeout(runtime.ackTimer); runtime.terminal.dispose(); runtime.host.remove(); runtimes.delete(id);
+async function stopTerminal(definition: TerminalDefinition): Promise<void> {
+  const runtime = runtimes.get(definition.id);
+  if (!runtime) return;
+  await invoke('close_terminal', { id: runtime.runId });
+  if (runtimes.get(definition.id) !== runtime) return;
+  disposeRuntime(runtime);
+  runtimes.delete(definition.id);
+  renderList(); renderHeader(); renderEmpty();
 }
 
 async function removeTerminal(definition: TerminalDefinition): Promise<void> {
-  const runtime = runtimes.get(definition.id);
-  if (isTauri() && runtime) await invoke('close_terminal', { id: runtime.runId });
+  await stopTerminal(definition);
   const index = workspace.terminals.indexOf(definition);
-  disposeRuntime(definition.id); workspace.terminals = workspace.terminals.filter(t => t.id !== definition.id);
+  if (index < 0) return;
+  workspace.terminals = workspace.terminals.filter(t => t.id !== definition.id);
   if (workspace.activeId === definition.id) workspace.activeId = workspace.terminals[Math.min(index, workspace.terminals.length - 1)]?.id ?? null;
   if (workspace.activeId) selectTerminal(workspace.activeId);
   else { renderList(); renderHeader(); renderEmpty(); persist(); }
@@ -307,7 +249,7 @@ async function removeTerminal(definition: TerminalDefinition): Promise<void> {
 async function confirmClose(definition: TerminalDefinition): Promise<void> {
   const runtime = runtimes.get(definition.id);
   if (!runtime || ['exited', 'error'].includes(runtime.status)) { await removeTerminal(definition).catch(notify); return; }
-  confirmDialog('关闭这个终端？', `“${definition.name}”中的 Shell 和正在运行的任务将被终止。`, '关闭终端', () => removeTerminal(definition));
+  confirmDialog('删除这个终端？', `“${definition.name}”的配置将被删除，运行中的任务将被终止。`, '删除终端', () => removeTerminal(definition));
 }
 
 function openModal(content: string, submit: (data: FormData) => Promise<void> | void): void {
@@ -316,7 +258,7 @@ function openModal(content: string, submit: (data: FormData) => Promise<void> | 
   form.querySelectorAll('[data-cancel]').forEach(node => node.addEventListener('click', () => modal.close()));
   form.onsubmit = async event => {
     event.preventDefault(); const action = form.querySelector<HTMLButtonElement>('[type=submit]')!; action.disabled = true;
-    try { await submit(new FormData(form)); modal.close(); }
+    try { await submit(new FormData(form)); if (form.contains(action)) modal.close(); }
     catch (error) { const errorNode = form.querySelector<HTMLElement>('.form-error'); if (errorNode) errorNode.textContent = String(error); else notify(error); }
     finally { action.disabled = false; }
   };
@@ -474,6 +416,9 @@ new ResizeObserver(scheduleFit).observe(area);
 
 async function control(request: ControlRequest): Promise<unknown> {
   const args = request.args;
+  if (!canSave && ['new', 'close', 'group', 'rename', 'tag'].includes(request.action)) {
+    throw new Error('工作空间保存已禁用，请先检查原配置');
+  }
   if (request.action === 'list') return workspace.terminals.map(t => ({ ...t, status: runtimes.get(t.id)?.status ?? 'stopped', pid: runtimes.get(t.id)?.pid }));
   if (request.action === 'new') {
     if (workspace.terminals.length >= 128) throw new Error('最多保留 128 个终端');
@@ -501,31 +446,50 @@ async function control(request: ControlRequest): Promise<unknown> {
       if (definition.group && !workspace.groups.includes(definition.group)) workspace.groups.push(definition.group); break;
     case 'send': {
       if (runtimes.get(definition.id)?.status !== 'running') throw new Error('终端没有运行');
-      await invoke('write_terminal', { id: runtimes.get(definition.id)!.runId, data: String(args.text ?? '') + (args.enter ? '\r' : '') }); break;
+      await runtimes.get(definition.id)!.io.send(String(args.text ?? '') + (args.enter ? '\r' : ''));
+      return { ok: true, id: definition.id };
     }
+    case 'stop': await stopTerminal(definition); break;
     case 'close': await removeTerminal(definition); break;
     default: throw new Error('未知操作');
   }
   renderList(); renderHeader(); await flushSave(); return { ok: true, id: definition.id };
 }
 
+async function quitAfterSave(): Promise<void> {
+  try {
+    if (temporaryChanges) throw new Error('工作空间保存已禁用');
+    await flushSave();
+  }
+  catch (error) {
+    // Let a failed write be retried without trapping the user in the app.
+    confirmDialog('工作空间保存失败', String(error) + '。退出会丢失尚未保存的修改，并结束运行中的终端。', '放弃修改并退出', () => invoke('quit_app'));
+    return;
+  }
+  await invoke('quit_app');
+}
+
 async function initialize(): Promise<void> {
   if (isTauri()) {
     defaults = await invoke<Defaults>('defaults');
-    try { const saved = await invoke<unknown>('load_workspace'); if (saved) workspace = normalizeWorkspace(saved); }
+    try { const saved = await invoke<unknown>('load_workspace'); if (saved !== null) workspace = normalizeWorkspace(saved); }
     catch (error) { canSave = false; notify(`${String(error)}。已禁用自动保存，避免覆盖原配置。`); }
     await listen<ExitEvent>('terminal-exit', ({ payload }) => {
       const found = [...runtimes.entries()].find(([, runtime]) => runtime.runId === payload.id);
       if (!found) return;
       const [, runtime] = found;
-      runtime.status = 'exited'; runtime.exitCode = payload.code;
+      runtime.io.close(); runtime.status = 'exited'; runtime.exitCode = payload.code;
       runtime.terminal.write(`\r\n\x1b[90m[Shell 已退出 · ${payload.code}]\x1b[0m\r\n`);
       if (payload.error) notify(payload.error);
       renderList(); renderHeader();
     });
-    await listen('confirm-quit', () => {
-      if (modal.open) return;
-      confirmDialog('退出 Terminal Manager？', '所有运行中的终端将被终止。名称、分组和标签会保留，运行中的任务不会在下次启动恢复。', '结束终端并退出', async () => { await flushSave(); await invoke('quit_app'); });
+    await listen<boolean>('confirm-quit', async ({ payload: running }) => {
+      if (!running && ![...runtimes.values()].some(r => r.status === 'starting' || r.status === 'running')) {
+        await quitAfterSave();
+        return;
+      }
+      if (modal.open) modal.close();
+      confirmDialog('退出 Terminal Manager？', '所有运行中的终端将被终止。名称、分组和标签会保留，运行中的任务不会在下次启动恢复。', '结束终端并退出', quitAfterSave);
     });
     await listen<ControlRequest>('control-request', async ({ payload }) => {
       let response: unknown;

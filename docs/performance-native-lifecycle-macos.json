@@ -1,0 +1,120 @@
+{
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "scope": "native process only, excludes shells",
+  "window": "1180x760 initial, font 14, 3000 history rows",
+  "sampleSeconds": 3,
+  "measurements": [
+    {
+      "terminals": 0,
+      "state": "idle",
+      "rssMiB": 69.33,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 1,
+      "state": "idle",
+      "rssMiB": 70.67,
+      "cpuPercent": 0,
+      "threads": 20,
+      "openFds": 12
+    },
+    {
+      "terminals": 10,
+      "state": "idle",
+      "rssMiB": 72.8,
+      "cpuPercent": 0,
+      "threads": 38,
+      "openFds": 39
+    },
+    {
+      "terminals": 10,
+      "state": "after five concurrent 20k-line jobs",
+      "rssMiB": 110.83,
+      "cpuPercent": 0,
+      "threads": 37,
+      "openFds": 39
+    },
+    {
+      "terminals": 30,
+      "state": "idle",
+      "rssMiB": 114.22,
+      "cpuPercent": 0,
+      "threads": 78,
+      "openFds": 99
+    },
+    {
+      "terminals": 0,
+      "state": "after closing all terminals",
+      "rssMiB": 104,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 1 (10 shells, 100k lines)",
+      "rssMiB": 122.98,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 2 (10 shells, 100k lines)",
+      "rssMiB": 146.36,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 3 (10 shells, 100k lines)",
+      "rssMiB": 140.31,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 4 (10 shells, 100k lines)",
+      "rssMiB": 137.72,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 5 (10 shells, 100k lines)",
+      "rssMiB": 129.94,
+      "cpuPercent": 0,
+      "threads": 17,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 6 (10 shells, 100k lines)",
+      "rssMiB": 131.56,
+      "cpuPercent": 0,
+      "threads": 17,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 7 (10 shells, 100k lines)",
+      "rssMiB": 139.41,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 8 (10 shells, 100k lines)",
+      "rssMiB": 140.03,
+      "cpuPercent": 0,
+      "threads": 18,
+      "openFds": 9
+    }
+  ]
+}

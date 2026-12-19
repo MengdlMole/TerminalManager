@@ -121,6 +121,11 @@ pub struct Terminals {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
 
+#[cfg(windows)]
+pub fn windows_build() -> u32 {
+    windows_version::OsVersion::current().build
+}
+
 pub fn default_shell() -> String {
     if cfg!(windows) {
         // Prefer PowerShell 7 when on PATH; otherwise Windows PowerShell is built in.
@@ -210,6 +215,9 @@ impl Terminals {
             .map_err(|e| e.to_string())?;
         let mut cmd = CommandBuilder::new(&shell);
         cmd.cwd(&cwd);
+        // Inherited dimensions can override the real PTY size in CLI layout libraries.
+        cmd.env_remove("COLUMNS");
+        cmd.env_remove("LINES");
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "TerminalManager");
@@ -301,13 +309,15 @@ impl Terminals {
     }
 
     pub fn close(&self, id: &str) {
-        if let Some(session) = self.sessions.lock().unwrap().remove(id) {
+        let removed = self.sessions.lock().unwrap().remove(id);
+        if let Some(session) = removed {
             session.close();
         }
     }
 
     pub fn close_all(&self) {
-        for (_, session) in self.sessions.lock().unwrap().drain() {
+        let sessions = std::mem::take(&mut *self.sessions.lock().unwrap());
+        for session in sessions.into_values() {
             session.close();
         }
     }

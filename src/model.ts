@@ -80,7 +80,8 @@ export function normalizeWorkspace(input: unknown): Workspace {
   if (value.version !== 1 || !Array.isArray(value.terminals)) throw new Error('不支持的配置版本');
   const workspace = emptyWorkspace();
   const ids = new Set<string>();
-  workspace.terminals = value.terminals.slice(0, 128).map((entry: unknown) => {
+  if (value.terminals.length > 128) throw new Error('配置超过 128 个终端，已保留原文件');
+  workspace.terminals = value.terminals.map((entry: unknown) => {
     if (!entry || typeof entry !== 'object') throw new Error('终端配置无效');
     const terminal = entry as Record<string, unknown>;
     if (typeof terminal.id !== 'string' || ids.has(terminal.id)) throw new Error('终端 ID 无效或重复');

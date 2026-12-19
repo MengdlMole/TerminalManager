@@ -1,0 +1,62 @@
+{
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "scope": "native process only, excludes shells",
+  "window": "1180x760 initial, font 14, 3000 history rows",
+  "sampleSeconds": 3,
+  "measurements": [
+    {
+      "terminals": 0,
+      "state": "idle",
+      "rssMiB": 67.81,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 1,
+      "state": "idle",
+      "rssMiB": 69.06,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 10,
+      "state": "idle",
+      "rssMiB": 71.14,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 10,
+      "state": "after five concurrent 20k-line jobs",
+      "rssMiB": 109.09,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 30,
+      "state": "idle",
+      "rssMiB": 111.53,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 0,
+      "state": "after closing all terminals",
+      "rssMiB": 111.72,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 1 (10 shells, 100k lines)",
+      "rssMiB": 130.94,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 2 (10 shells, 100k lines)",
+      "rssMiB": 122.5,
+      "cpuPercent": 0.0
+    },
+    {
+      "terminals": 0,
+      "state": "after extra cycle 3 (10 shells, 100k lines)",
+      "rssMiB": 133.17,
+      "cpuPercent": 0.0
+    }
+  ]
+}

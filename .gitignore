@@ -7,3 +7,5 @@ src-tauri/gen/
 *.log
 __pycache__/
 release-assets/
+experiments/native-vt/target/
+native/target/
