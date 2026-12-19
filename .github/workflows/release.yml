@@ -2,6 +2,7 @@ name: Build release draft
 
 on:
   push:
+    branches: ['release-build/v*']
     tags:
       - 'v*'
   workflow_dispatch:
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: release-draft
   cancel-in-progress: false
 
 env:
@@ -31,8 +32,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
+      - name: Resolve existing release tag
+        shell: bash
+        run: |
+          tag="${RELEASE_TAG#release-build/}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          git checkout --detach "refs/tags/$tag"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -63,6 +70,7 @@ jobs:
             bundles: appimage,deb
     runs-on: ${{ matrix.os }}
     env:
+      RELEASE_TAG: v${{ needs.validate.outputs.version }}
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
       RELEASE_TARGET: ${{ matrix.target }}
@@ -94,7 +102,8 @@ jobs:
       - run: npm ci
       - name: Check runner architecture
         shell: bash
-        run: rustc -vV | tr -d '\r' | grep -Fx "host: $RELEASE_TARGET"
+        run: |
+          rustc -vV | tr -d '\r' | grep -Fx "host: $RELEASE_TARGET"
       - run: cargo fmt --manifest-path native/Cargo.toml --check
       - run: cargo clippy --manifest-path native/Cargo.toml --release --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path native/Cargo.toml --release --locked
@@ -121,6 +130,7 @@ jobs:
     permissions:
       contents: write
     env:
+      RELEASE_TAG: v${{ needs.validate.outputs.version }}
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
     steps:
