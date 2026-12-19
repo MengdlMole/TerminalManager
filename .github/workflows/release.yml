@@ -136,7 +136,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.validate.outputs.commit }}
+          fetch-depth: 0
+      - name: Require the verified existing tag
+        shell: bash
+        run: |
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
       - uses: actions/setup-node@v4
         with:
           node-version: 26

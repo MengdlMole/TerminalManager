@@ -62,7 +62,7 @@ if (release) {
 } else {
   release = await request(`${base}/releases`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tag_name: tag, target_commitish: commit, name: `Terminal Manager ${tag}`, draft: true,
+    body: JSON.stringify({ tag_name: tag, name: `Terminal Manager ${tag}`, draft: true,
       prerelease, make_latest: 'false', body: `## Terminal Manager ${tag}
 
 - 全新 Rust 原生桌面端，多个本地终端独立运行，切换时后台任务持续执行。
