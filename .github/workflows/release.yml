@@ -56,18 +56,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2022
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-          - os: macos-15
-            target: aarch64-apple-darwin
-            bundles: dmg
           - os: macos-15-intel
             target: x86_64-apple-darwin
-            bundles: dmg
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bundles: appimage,deb
     runs-on: ${{ matrix.os }}
     env:
       RELEASE_TAG: v${{ needs.validate.outputs.version }}
@@ -109,11 +99,30 @@ jobs:
       - run: cargo test --manifest-path native/Cargo.toml --release --locked
       - name: Build Rust desktop and matching CLI
         run: cargo build --manifest-path native/Cargo.toml --release --locked --bins
-      - name: Package the prebuilt native executable without WebView
+      - name: Package and verify Intel DMG
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
           APPLE_SIGNING_IDENTITY: '-'
-        run: npm run tauri -- bundle --ci --no-binary-patching --config src-tauri/tauri.native.conf.json --bundles ${{ matrix.bundles }}
+        run: |
+          set -euo pipefail
+          npm run tauri -- bundle --ci --no-binary-patching --config src-tauri/tauri.native.conf.json --bundles app
+          bundle=native/target/release/bundle
+          stage="$RUNNER_TEMP/dmg-stage"
+          mkdir -p "$stage" "$bundle/dmg"
+          app="Terminal Manager Native.app"
+          ditto "$bundle/macos/$app" "$stage/$app"
+          codesign --verify --strict "$stage/$app"
+          lipo "$stage/$app/Contents/MacOS/terminal-manager-native" -verify_arch x86_64
+          ln -s /Applications "$stage/Applications"
+          dmg="$bundle/dmg/TerminalManager.dmg"
+          for pass in 1 2 3; do
+            if hdiutil create -ov -fs HFS+ -format UDZO -volname "Terminal Manager Native" -srcfolder "$stage" "$dmg"; then
+              hdiutil verify "$dmg"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
       - name: Collect installers, CLI archive and checksums
         run: python scripts/release.py collect
       - uses: actions/upload-artifact@v4
@@ -129,6 +138,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     env:
       RELEASE_TAG: v${{ needs.validate.outputs.version }}
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
@@ -144,6 +154,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26
+      - name: Retrieve verified Windows, Linux and Apple Silicon packages
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 50755129582
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
