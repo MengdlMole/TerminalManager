@@ -65,12 +65,13 @@ if (release) {
     body: JSON.stringify({ tag_name: tag, name: `Terminal Manager ${tag}`, draft: true,
       prerelease, make_latest: 'false', body: `## Terminal Manager ${tag}
 
-- 全新 Rust 原生桌面端，多个本地终端独立运行，切换时后台任务持续执行。
-- 新增置顶、状态筛选、归档与恢复，支持快速切换、搜索终端及查找输出。
-- 改进窗口缩放、中文和 Emoji 换行处理，优化后台输出及多终端并发控制。
+### Windows 图标修复
+- 修复 v2.0.0 在 Windows 任务栏和窗口标题栏可能显示默认图标的问题。
+- 将多尺寸应用图标嵌入 EXE，并根据窗口 DPI 加载对应尺寸。
+- 增加 Windows 构建测试，验证 EXE 中的图标资源可正常加载。
 
 ### 升级说明
-首次启动时可从经典版导入终端配置，之后使用独立工作空间。请使用本版本配套的 tmctl。重启应用后手动启动 Shell，归档前请先保存正在执行的任务。
+沿用 v2.0.0 的工作空间配置。安装前请保存任务并退出应用。如固定到任务栏的快捷方式仍显示旧图标，请取消固定后重新固定。
 
 ### 下载
 - Windows x64 使用 setup.exe，未进行发布者签名。
