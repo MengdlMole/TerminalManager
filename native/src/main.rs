@@ -13,6 +13,8 @@ mod sidebar;
 mod surface;
 mod switcher;
 mod view;
+#[cfg(windows)]
+mod windows_icon;
 mod workspace_file;
 use terminal_core as pty;
 use workspace_file::WorkspaceFile;
@@ -95,6 +97,8 @@ enum Msg {
     Drag(bool),
     Move(f32),
     Window(Size),
+    #[cfg(windows)]
+    InstallIcon(window::Id),
     WindowFocus(bool),
     Request(String, Value, mpsc::Sender<Value>),
     Read(Value, mpsc::Sender<Result<control::ReadTarget, String>>),
@@ -221,6 +225,8 @@ impl App {
             } else {
                 Subscription::none()
             },
+            #[cfg(windows)]
+            window::open_events().map(Msg::InstallIcon),
             window::close_requests().map(|_| Msg::Quit),
             event::listen_with(|e, status, _| match e {
                 Event::Keyboard(ref k @ keyboard::Event::KeyPressed { ref key, .. })
@@ -655,6 +661,8 @@ impl App {
 
     fn dispatch(&mut self, msg: Msg) -> Result<Task<Msg>, String> {
         match msg {
+            #[cfg(windows)]
+            Msg::InstallIcon(id) => return Ok(window::run(id, windows_icon::install).discard()),
             Msg::WindowFocus(focused) => self.window_focused = focused,
             Msg::Changed(id) => {
                 if let Some(r) = self.run().filter(|r| r.key == id) {
