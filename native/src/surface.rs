@@ -2,6 +2,8 @@ mod batch;
 mod interaction;
 mod rows;
 mod scrollbar;
+#[cfg(any(windows, test))]
+mod windows_fonts;
 use crate::{
     engine::{self, GridSize, Run},
     Msg,
@@ -44,6 +46,8 @@ pub struct Surface<'a> {
 #[derive(Default)]
 struct State {
     rows: std::cell::RefCell<rows::Viewport>,
+    #[cfg(windows)]
+    fonts: std::cell::RefCell<windows_fonts::Fallback>,
     cache: std::cell::RefCell<batch::Cache>,
     run_id: String,
     pointer: Pointer,
@@ -422,6 +426,8 @@ impl Widget<Msg, Theme, Renderer> for Surface<'_> {
         }
         let mut cache = state.cache.borrow_mut();
         cache.begin(self.font, w, h);
+        #[cfg(windows)]
+        let mut fonts = state.fonts.borrow_mut();
         let mut run = String::new();
         for row in &rows.lines {
             let mut remaining = row.glyphs.as_slice();
@@ -443,6 +449,9 @@ impl Widget<Msg, Theme, Renderer> for Surface<'_> {
                             bounds: Size::new(glyph.width, h),
                             size: Pixels(self.font),
                             line_height: text::LineHeight::Absolute(Pixels(h)),
+                            #[cfg(windows)]
+                            font: fonts.resolve(glyph.c, glyph.font),
+                            #[cfg(not(windows))]
                             font: glyph.font,
                             align_x: text::Alignment::Left,
                             align_y: alignment::Vertical::Top,

@@ -1169,4 +1169,14 @@ mod tests {
         s.feed(b"\x1bc");
         assert!(!reporting(&s));
     }
+
+    #[test]
+    fn styled_ai_output_preserves_utf8_and_columns_across_byte_splits() {
+        let (mut s, _rx) = screen();
+        for byte in "\x1b[1;3m回答\x1b[0m✓🚀A".as_bytes() {
+            s.feed(std::slice::from_ref(byte));
+        }
+        assert!(s.read(1).contains("回答✓🚀A"));
+        assert_eq!(s.term.grid()[Line(0)][Column(7)].c, 'A');
+    }
 }

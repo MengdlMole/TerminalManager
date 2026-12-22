@@ -84,6 +84,23 @@ macOS 打包后可执行 `python3 scripts/check-workspace.py`。脚本在独立�
 
 回归测试在备用屏幕的第 4 行输出 `1234中文A`，每次只输入一个字节。同步刷新期间从 8 列扩到 10 列，修复前 A 出现在第 4 行第 9 列，修复后留在第 5 行第 1 列。普通屏幕另有 10 列缩到 8 列的光标应答测试。运行 `cargo test --manifest-path native/Cargo.toml --locked --release sync` 可复测。这里模拟了终端接收的输出序列，尚未确认定制 CodeAgent 在 Windows 下是否发出相同序列。
 
+### Windows 下排查方框
+
+在 pwsh 7 运行以下本地示例，无需发送内部对话内容。
+
+```powershell
+"普通中文：回答  `e[1m粗体中文`e[0m  `e[3m斜体中文`e[0m  `e[1;3m粗斜体中文`e[0m"
+"符号：✓ → ┌─┐ ⚠️ 🚀"
+```
+
+选中异常字符并复制到记事本。若能读出原文，优先检查终端的字体选择。若记事本里也有方框，可在另一个 pwsh 窗口用以下命令在本机查看所复制的单个字符的 Unicode 码点。
+
+```powershell
+(Get-Clipboard -Raw).EnumerateRunes() | ForEach-Object { 'U+{0:X4}' -f $_.Value }
+```
+
+`U+FFFD` 表示文本中已有替换字符，应检查上游输出和解码。`U+25A1` 本身是空心方框。如果码点正确但显示方框，请核对系统中是否安装了覆盖该字符的字体。专用图标可能需要对应的图标字体。
+
 ### 固定窗口下的 Emoji 列宽
 
 原生版对常见的肤色修饰、零宽连接符组合、旗帜、键帽和 Emoji 样式选择符按两个终端列排版。纯文本的 `❤` 和 `⚠` 保留原有宽度。测试样本见 [emoji.txt](../native/tests/emoji.txt)。在仓库根目录的 pwsh 中执行以下命令，可对比同一终端内各行的竖线是否对齐。
