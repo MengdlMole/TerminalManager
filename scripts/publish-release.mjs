@@ -65,13 +65,13 @@ if (release) {
     body: JSON.stringify({ tag_name: tag, name: `Terminal Manager ${tag}`, draft: true,
       prerelease, make_latest: 'false', body: `## Terminal Manager ${tag}
 
-### Windows 图标修复
-- 修复 v2.0.0 在 Windows 任务栏和窗口标题栏可能显示默认图标的问题。
-- 将多尺寸应用图标嵌入 EXE，并根据窗口 DPI 加载对应尺寸。
-- 增加 Windows 构建测试，验证 EXE 中的图标资源可正常加载。
+### Windows 终端文字显示
+- 改进中文、特殊符号和 Emoji 的字体选择，减少文字复制正常但终端显示方框的情况。
+- 粗体或斜体缺少对应字形时，尝试使用常规字形，保留原始文字和终端列宽。
+- 缓存字体匹配结果，减少重复查找。
 
 ### 升级说明
-沿用 v2.0.0 的工作空间配置。安装前请保存任务并退出应用。如固定到任务栏的快捷方式仍显示旧图标，请取消固定后重新固定。
+沿用 v2.0.x 工作空间配置。安装前请保存任务并退出应用。特殊字符仍需系统安装支持它们的字体。
 
 ### 下载
 - Windows x64 使用 setup.exe，未进行发布者签名。

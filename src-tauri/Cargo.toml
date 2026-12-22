@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "terminal-manager"
-version = "2.0.1"
+version = "2.0.2"
 description = "A small local desktop home for your terminals"
 edition = "2021"
 license = "MIT"
