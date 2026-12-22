@@ -64,7 +64,7 @@ jobs:
             bundles: dmg
           - os: macos-15-intel
             target: x86_64-apple-darwin
-            bundles: dmg
+            bundles: app
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             bundles: appimage,deb
@@ -114,6 +114,28 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
           APPLE_SIGNING_IDENTITY: '-'
         run: npm run tauri -- bundle --ci --no-binary-patching --config src-tauri/tauri.native.conf.json --bundles ${{ matrix.bundles }}
+      - name: Create and verify Intel DMG
+        if: matrix.target == 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle=native/target/release/bundle
+          stage="$RUNNER_TEMP/dmg-stage"
+          mkdir -p "$stage" "$bundle/dmg"
+          app="Terminal Manager Native.app"
+          ditto "$bundle/macos/$app" "$stage/$app"
+          codesign --verify --strict "$stage/$app"
+          lipo "$stage/$app/Contents/MacOS/terminal-manager-native" -verify_arch x86_64
+          ln -s /Applications "$stage/Applications"
+          dmg="$bundle/dmg/TerminalManager.dmg"
+          for pass in 1 2 3; do
+            if hdiutil create -ov -fs HFS+ -format UDZO -volname "Terminal Manager Native" -srcfolder "$stage" "$dmg"; then
+              hdiutil verify "$dmg"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
       - name: Collect installers, CLI archive and checksums
         run: python scripts/release.py collect
       - uses: actions/upload-artifact@v4
